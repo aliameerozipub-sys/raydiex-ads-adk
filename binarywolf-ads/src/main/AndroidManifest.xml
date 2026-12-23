@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      The GMA Next-Gen SDK contributes its own manifest entries (AdActivity etc.) from its AAR.
+      `AdmobTheme` in res/values is unreferenced but kept so apps that style against it do not break.
+
+      Consuming apps must still declare the AdMob application ID in their own
+      manifest — the UMP consent SDK reads it:
+        <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID"
+                   android:value="ca-app-pub-XXXXXXXX~YYYYYYYY"/>
+    -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="com.google.android.gms.permission.AD_ID" />
+
+</manifest>
