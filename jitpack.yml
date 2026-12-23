@@ -3,4 +3,4 @@ jdk:
 install:
   # JitPack serves multi-module builds as com.github.<user>.<repo>:<artifactId>:<tag>.
   # Publish under that group so the compose module's POM points at the core module JitPack serves.
-  - ./gradlew -PGROUP=$GROUP.$ARTIFACT -PVERSION_NAME=$VERSION :binarywolf-ads:publishReleasePublicationToMavenLocal :binarywolf-ads-compose:publishReleasePublicationToMavenLocal
+  - ./gradlew -PGROUP=$GROUP.$ARTIFACT -PVERSION_NAME=$VERSION :raydiex-ads:publishReleasePublicationToMavenLocal :raydiex-ads-compose:publishReleasePublicationToMavenLocal

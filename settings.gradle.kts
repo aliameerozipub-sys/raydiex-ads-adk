@@ -13,6 +13,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "binarywolf-ads-sdk"
-include(":binarywolf-ads")
-include(":binarywolf-ads-compose")
+rootProject.name = "raydiex-ads-sdk"
+include(":raydiex-ads")
+include(":raydiex-ads-compose")

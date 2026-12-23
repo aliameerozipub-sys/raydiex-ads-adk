@@ -1,5 +1,40 @@
 # Changelog
 
+## 2.0.0 — 2026-12-23
+
+### Changed — breaking
+- **The SDK is now called Raydiex.** Apps upgrading from 1.x replace:
+
+  | Was | Is |
+  |---|---|
+  | package `com.binarywolf.ads` | `com.raydiex.ads` |
+  | Maven `com.binarywolf:ads`, `com.binarywolf:ads-compose` | `com.raydiex:ads`, `com.raydiex:ads-compose` |
+  | modules `:binarywolf-ads`, `:binarywolf-ads-compose` | `:raydiex-ads`, `:raydiex-ads-compose` |
+  | `binarywolfMavenUrl` / `User` / `Password` | `raydiexMavenUrl` / `User` / `Password` |
+
+  Class names, Remote Config keys, layouts and JitPack coordinates are unchanged. The navigation state is now
+  stored in `com.raydiex.ads.navigation`, so users of an app that shipped with 1.x see the first-launch flow
+  once more after updating.
+
+### Added
+- `AdMobManager.requireConsent()`: holds every ad request back from app start until UMP allows ads.
+  Call it before `initWithRemoteConfig` in apps that use `AdsConsentManager`; without it, ads requested
+  before the consent flow starts are still not held back.
+
+### Fixed
+- **Interstitial double tap:** a second `loadAndShowAd` during a load no longer shows the same ad again, which
+  answered one call twice and the other never. Both calls now get one callback when the ad closes, and
+  waiting for another call's load always ends (after 20 s when no timeout is given).
+- **Full-screen ads wait for their screen:** interstitial, rewarded, rewarded interstitial and app-open ads are
+  shown only while the screen that asked for them is visible. Otherwise the callback reports `false` and the ad
+  is kept for the next call; before, it was used up (Google's SDK refuses to show it in the background).
+- **Native ads no longer leak a closed screen:** an ad that arrives after its screen was destroyed stays in
+  the cache instead of being attached, and the callback reports `false`.
+- **A malformed colour no longer blanks native ads:** bad `native_ad_design` colours fall back to the SDK
+  defaults, and bad `NativeAdBuilder` colours are ignored.
+- `getRemoteBoolean`, `getRemoteLong`, `getRemoteInt` and `getRemoteDouble` return the default you pass when
+  Firebase has no value for the key, instead of `false` / `0`.
+
 ## 1.3.1 — 2026-12-13
 
 ### Changed

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ad_background">#FFFFFF</color>
+    <color name="ad_border">#E0E0E0</color>
+    <color name="ad_card_background">#F5F5F5</color>
+    <color name="ad_cta_background">#6433BA</color>
+    <color name="ad_cta_ripple">#0056B3</color>
+    <color name="ad_cta_text">#FFFFFF</color>
+    <color name="ad_text_primary">#212121</color>
+    <color name="ad_text_secondary">#757575</color>
+    <color name="black">#000000</color>
+    <color name="white">#FFFFFF</color>
+    <item name="ad_label" type="id"/>
+    <item name="raydiex_native_ad_tag" type="id"/>
+    <string name="loading_ad">Loading Ad...</string>
+    <style name="AdAttribution">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_gravity">left</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">15dp</item>
+        <item name="android:text">"Ad"</item>
+        <item name="android:padding">@dimen/_1sdp</item>
+        <item name="android:background">@drawable/bg_square_yellow</item>
+    </style>
+    <style name="AdmobTheme"/>
+    <style name="AppCompatAlertDialogStyle" parent="Theme.AppCompat.Light.Dialog.Alert">
+        <item name="colorAccent">#000000</item>
+        <item name="android:textColorPrimary">#000000</item>
+        <item name="android:background">#FFFFFF</item>
+    </style>
+</resources>

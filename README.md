@@ -1,4 +1,4 @@
-# BinaryWolf Ads SDK
+# Raydiex Ads SDK
 
 An Android ads manager built on the **Google Mobile Ads Next-Gen SDK** (`ads-mobile-sdk` 1.5.0).
 Every ad unit, pacing value and native-ad colour comes from **Firebase Remote Config**, so you can
@@ -13,10 +13,10 @@ change placements without shipping a new build.
 
 | | |
 |---|---|
-| Package | `com.binarywolf.ads` |
-| JitPack | `com.github.aliameerozipub-sys.raydiex-ads-adk:ads:1.3.1` |
-| Maven (local build) | `com.binarywolf:ads:1.3.1` |
-| Compose module | `com.binarywolf:ads-compose:1.3.1` (optional) |
+| Package | `com.raydiex.ads` |
+| JitPack | `com.github.aliameerozipub-sys.raydiex-ads-adk:ads:2.0.0` |
+| Maven (local build) | `com.raydiex:ads:2.0.0` |
+| Compose module | `com.raydiex:ads-compose:2.0.0` (optional) |
 | minSdk / compileSdk | 24 / 35 |
 | Language | Kotlin 2.3, Java 17 |
 
@@ -29,7 +29,7 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 ### From JitPack
 
 JitPack builds the SDK on demand from a Git tag of
-https://github.com/aliameerozipub-sys/raydiex-ads-adk (tag `1.3.1` = version 1.3.1). The first
+https://github.com/aliameerozipub-sys/raydiex-ads-adk (tag `2.0.0` = version 2.0.0). The first
 request for a new tag starts the build, so it can take a few minutes; if it fails, read the log at
 https://jitpack.io/#aliameerozipub-sys/raydiex-ads-adk.
 
@@ -53,9 +53,9 @@ repositories): put the token in
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads:1.3.1")
+    implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads:2.0.0")
     // Compose apps use this instead (it brings in the core module):
-    // implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads-compose:1.3.1")
+    // implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads-compose:2.0.0")
     // The banner and native APIs take a ShimmerFrameLayout:
     implementation("com.facebook.shimmer:shimmer:0.5.0")
 }
@@ -70,10 +70,10 @@ configurations.configureEach {
 ### From a local build
 
 ```bash
-./gradlew :binarywolf-ads:publishReleasePublicationToMavenLocal
+./gradlew :raydiex-ads:publishReleasePublicationToMavenLocal
 ```
 
-Then add `mavenLocal()` to your repositories and depend on `com.binarywolf:ads:1.3.1`.
+Then add `mavenLocal()` to your repositories and depend on `com.raydiex:ads:2.0.0`.
 
 ### App setup
 
@@ -228,6 +228,7 @@ val builder = NativeAdBuilder.Builder(R.layout.admob_large_native_media, binding
 ads.nativeAdLoader.loadAndShowForPlacement(AdPlacementKeys.HOME_NATIVE, builder)
 ```
 Colours you leave unset come from `native_ad_design` for the placement and the current light/dark theme.
+Write them as `#RRGGBB` or `#AARRGGBB`; a malformed Remote Config colour is replaced by the SDK default.
 Remote Config's `corner_radius_dp` is in dp; radii and stroke widths you set on the builder are pixels.
 
 Native ads are cached for up to an hour (Google's native ads expire after an hour). When a newer ad
@@ -268,9 +269,19 @@ consent.preLoadConsent(this, isTest = BuildConfig.DEBUG)
 consent.showPreLoadGDPRConsent(this, isTest = false) { _ -> startAds() }
 ```
 
-Once the app uses `AdsConsentManager`, the SDK holds every ad request back until UMP's
-`canRequestAds()` is true; until then load and show calls report `false`. Apps that don't use
-`AdsConsentManager` are not affected. The Mobile Ads SDK itself is still initialized at startup.
+Also call `requireConsent()` in `Application.onCreate()`, before `initWithRemoteConfig`:
+
+```kotlin
+AdMobManager.getInstance(this).requireConsent().initWithRemoteConfig(…)
+```
+
+From then on the SDK holds every ad request back until UMP's `canRequestAds()` is true; until then load
+and show calls report `false`. Without `requireConsent()` this starts only with the first
+`AdsConsentManager` call, so ads requested earlier (an early preload, the first resume ad) go out before
+consent. Apps that use neither are not affected. The Mobile Ads SDK itself is still initialized at startup.
+
+With `requireConsent()`, run the consent flow on every app start: nothing is requested until `preLoadConsent`
+has run in that process, so skipping it (for example with `show_consent: false`) means no ads at all.
 
 ## 6. First-run navigation flow
 
@@ -314,14 +325,14 @@ Onboarding, after closing Premium) are allowed.
 
 ---
 
-## 7. Jetpack Compose (`binarywolf-ads-compose`)
+## 7. Jetpack Compose (`raydiex-ads-compose`)
 
 An optional second module with composables for banner and native ads and small helpers for the
 rest. It depends on the main SDK, so it is the only dependency a Compose app needs (plus the
 `play-services-ads` exclusion above).
 
 ```kotlin
-implementation("com.binarywolf:ads-compose:1.3.1")   // local build: also publish :binarywolf-ads-compose
+implementation("com.raydiex:ads-compose:2.0.0")   // local build: also publish :raydiex-ads-compose
 // JitPack: com.github.aliameerozipub-sys.raydiex-ads-adk:ads-compose:<tag>
 ```
 
@@ -360,9 +371,10 @@ in the View SDK now also follow the night mode of their container's context.
 
 | Situation | show-type callback | load-type callback |
 |---|---|---|
-| Premium user, or `ads_enabled: false` in Remote Config | `true` (carry on) | `true` |
+| Premium user, or `ads_enabled: false` in Remote Config | `true` (carry on); native and app-open `false` | `true`; native and app-open `false` |
 | No network, or waiting for consent | `false` | `false` |
-| Placement disabled / blocked | `true` (rewarded: reward granted) | `false` |
+| Placement disabled / blocked | `true` (rewarded: reward granted); banner, native and app-open `false` | `false` |
+| The screen is no longer visible when the ad is ready (user left the app, another screen opened) | `false`, the ad is kept for the next call | – |
 
 `loadAppOpenAd` reports `true` when an ad is ready, including one that was already loaded; a call
 made while a load is running gets that load's result.
@@ -387,20 +399,20 @@ Callbacks are delivered on the main thread. Log tags: `AdMobManager`, `AdsRemote
 ## Building
 
 ```bash
-./gradlew :binarywolf-ads:assembleRelease      # AAR in binarywolf-ads/build/outputs/aar
-./gradlew :binarywolf-ads:testReleaseUnitTest  # unit tests (no device needed)
+./gradlew :raydiex-ads:assembleRelease      # AAR in raydiex-ads/build/outputs/aar
+./gradlew :raydiex-ads:testReleaseUnitTest  # unit tests (no device needed)
 ```
 
-To publish to a private Maven repository, set `binarywolfMavenUrl`, `binarywolfMavenUser` and
-`binarywolfMavenPassword` in `~/.gradle/gradle.properties` (never commit them) and run
-`./gradlew :binarywolf-ads:publish`.
+To publish to a private Maven repository, set `raydiexMavenUrl`, `raydiexMavenUser` and
+`raydiexMavenPassword` in `~/.gradle/gradle.properties` (never commit them) and run
+`./gradlew :raydiex-ads:publish`.
 
 ---
 
 ## License
 
 ```
-Copyright 2026 BinaryWolf
+Copyright 2026 Raydiex
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
