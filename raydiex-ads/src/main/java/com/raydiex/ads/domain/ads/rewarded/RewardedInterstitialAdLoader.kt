@@ -11,6 +11,7 @@ import com.raydiex.ads.domain.ads.listeners.OnSuccessListener
 import com.raydiex.ads.domain.analytics.AdsAnalytics
 import com.raydiex.ads.domain.annotations.AdUnitIdValidator
 import com.raydiex.ads.domain.annotations.ValidateAdUnitId
+import com.raydiex.ads.domain.core.initGate
 import com.raydiex.ads.domain.model.LoadingDialogModel
 import com.raydiex.ads.domain.utils.AdController
 import com.raydiex.ads.domain.utils.AdGate
@@ -71,7 +72,8 @@ class RewardedInterstitialAdLoader(
 
     // ---------------------------------------------------------------- state
 
-    private fun isPreloadAvailable(adUnitId: String): Boolean = RewardedInterstitialAdPreloader.isAdAvailable(adUnitId)
+    private fun isPreloadAvailable(adUnitId: String): Boolean =
+        initGate.isReady && RewardedInterstitialAdPreloader.isAdAvailable(adUnitId)
 
     private fun isPreloading(adUnitId: String): Boolean = adUnitId in startedPreloads && !isPreloadAvailable(adUnitId)
 
@@ -84,7 +86,10 @@ class RewardedInterstitialAdLoader(
     private fun parkAd(adUnitId: String, ad: RewardedInterstitialAd) = pendingDirectAds.put(adUnitId, ad)
 
     private fun takeReadyAd(adUnitId: String): RewardedInterstitialAd? =
-        RewardedInterstitialAdPreloader.pollAd(adUnitId)?.also { stopPreloadBuffer(adUnitId) } ?: takePendingDirectAd(adUnitId)
+        pollPreloadedAd(adUnitId)?.also { stopPreloadBuffer(adUnitId) } ?: takePendingDirectAd(adUnitId)
+
+    private fun pollPreloadedAd(adUnitId: String): RewardedInterstitialAd? =
+        if (initGate.isReady) RewardedInterstitialAdPreloader.pollAd(adUnitId) else null
 
     fun isAdLoaded(adUnitId: String): Boolean = isPreloadAvailable(adUnitId) || peekPendingDirectAd(adUnitId) != null
 
@@ -130,6 +135,7 @@ class RewardedInterstitialAdLoader(
             }
             return
         }
+        if (initGate.defer { loadAd(activity, adUnitId, showDialog, dialogModel, onLoaded) }) return
         currentAdUnitId = adUnitId
         when {
             isAdLoaded(adUnitId) -> {
@@ -259,6 +265,12 @@ class RewardedInterstitialAdLoader(
         if (isShowing) {
             Log.d(TAG, "Monetization :- loadAndShowAd: a rewarded interstitial ad is already showing")
             onRewardEarned?.onSuccess(false)
+            return
+        }
+        if (initGate.defer {
+                loadAndShowAd(activity, adUnitId, showDialog, dialogModel, timeoutMillis, onRewardEarned)
+            }
+        ) {
             return
         }
         currentAdUnitId = adUnitId

@@ -15,6 +15,7 @@ import com.raydiex.ads.domain.ads.type.BannerType
 import com.raydiex.ads.domain.analytics.AdsAnalytics
 import com.raydiex.ads.domain.annotations.AdUnitIdValidator
 import com.raydiex.ads.domain.annotations.ValidateAdUnitId
+import com.raydiex.ads.domain.core.initGate
 import com.raydiex.ads.domain.model.CachedBannerAdModel
 import com.raydiex.ads.domain.utils.ActivityDestroyedCallbacks
 import com.raydiex.ads.domain.utils.AdController
@@ -26,7 +27,6 @@ import com.raydiex.ads.domain.utils.Utilities
 import com.raydiex.ads.domain.utils.findActivity
 import com.raydiex.ads.domain.utils.onMain
 import com.facebook.shimmer.ShimmerFrameLayout
-import com.google.android.gms.ads.mediation.admob.AdMobAdapter
 import com.google.android.libraries.ads.mobile.sdk.banner.AdSize
 import com.google.android.libraries.ads.mobile.sdk.banner.AdView
 import com.google.android.libraries.ads.mobile.sdk.banner.BannerAd
@@ -196,6 +196,22 @@ class BannerAdLoader @JvmOverloads constructor(
                 Log.d(TAG, "Monetization :- loadAd: $tag failed to load due to no internet")
                 onAdLoaded?.onSuccess(false)
             }
+            return
+        }
+        if (initGate.defer {
+                loadBanner(
+                    activity, frameLayout, shimmerFrameLayout, adUnitId, adSize, buildRequest, onAdLoaded, bannerType,
+                    sizeType, timeoutMillis,
+                )
+            }
+        ) {
+            shimmerFrameLayout?.startShimmer()
+            shimmerFrameLayout?.visibility = View.VISIBLE
+            return
+        }
+        if (activity.isDestroyed) {
+            Log.d(TAG, "Monetization :- $tag skipped, the screen is closed ($adUnitId)")
+            onAdLoaded?.onSuccess(false)
             return
         }
         screenCallbacks.registerWith(activity)
@@ -436,10 +452,7 @@ class BannerAdLoader @JvmOverloads constructor(
             activity, frameLayout, shimmerFrameLayout, adUnitId, adSize,
             {
                 BannerAdRequest.Builder(adUnitId, adSize)
-                    .putAdSourceExtrasBundle(
-                        AdMobAdapter::class.java,
-                        Bundle().apply { putString("collapsible", if (isTop) "top" else "bottom") },
-                    )
+                    .setGoogleExtrasBundle(Bundle().apply { putString("collapsible", if (isTop) "top" else "bottom") })
                     .build()
             },
             onAdLoaded, BannerType.COLLAPSABLE, effectiveType, timeoutMillis,

@@ -1,6 +1,8 @@
 package com.raydiex.ads.compose
 
 import android.content.res.Configuration
+import android.content.res.Resources
+import android.os.Build
 import android.view.ContextThemeWrapper
 import android.widget.FrameLayout
 import androidx.annotation.LayoutRes
@@ -124,9 +126,19 @@ fun NativeAd(
     AdSlot(frame, state, modifier, placeholder)
 }
 
-private fun android.content.Context.withNightMode(dark: Boolean): android.content.Context {
+/**
+ * This context in the given night mode, with its own theme. A plain ContextThemeWrapper(this, 0) would put the
+ * device's default light theme over the app's, so template text could be dark on dark.
+ */
+internal fun android.content.Context.withNightMode(dark: Boolean): android.content.Context {
     val config = Configuration(resources.configuration)
     config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
         (if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
-    return ContextThemeWrapper(this, 0).apply { applyOverrideConfiguration(config) }
+    val themed = object : ContextThemeWrapper(this, 0) {
+        // The theme already is a copy of the app's here; rebase() picks its values for the new night mode.
+        override fun onApplyThemeResource(theme: Resources.Theme, resid: Int, first: Boolean) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) theme.rebase()
+        }
+    }
+    return themed.apply { applyOverrideConfiguration(config) }
 }

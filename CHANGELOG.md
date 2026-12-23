@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.0.1 — 2026-12-23
+
+### Fixed
+- **Crash when ads are requested right after app start:** Google's SDK throws on every ad call until it is
+  initialized. Requests made while `initialize` / `initWithRemoteConfig` is running now wait for it. If it was
+  never called, or failed, they report `false`. A second `initialize` call joins the running one.
+- **Consent form missing on first launch:** `showPreLoadGDPRConsent` called right after `preLoadConsent` got
+  "No available form" from UMP. It now waits for the update (up to 10 s), unless ads are already allowed.
+- **Failed interstitial preload:** `showAd…` no longer waits 8 seconds for a preload that has already failed, and the next
+  `loadAd` starts a new one instead of reporting `false`. The resume ad recovers in the same way, and its load
+  callback runs only once.
+- **`showDialog = false` is respected** by `showAd`, `showAndLoadAd` and `showAdWithTimeAndCounter` when they
+  first have to load an ad, and your `dialogModel` is used. Pass `showDialog = true` to keep the dialog there.
+- `interstitialAdLoader.destroy()` ends only the SDK's own preloads, not those the app started itself.
+- **Compose native ads keep the app's theme;** the device's light theme was applied over it, which could make
+  template text unreadable in dark mode.
+- An exception while logging ad revenue can no longer crash the app.
+
+### Changed
+- Collapsible banners use `setGoogleExtrasBundle`, the documented call. The request is the same.
+- The UMP test device id is logged under `AdsConsentManager` instead of `Skype=`.
+
 ## 2.0.0 — 2026-12-23
 
 ### Changed — breaking

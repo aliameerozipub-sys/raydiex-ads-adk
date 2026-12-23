@@ -11,6 +11,7 @@ import com.raydiex.ads.domain.ads.listeners.OnSuccessListener
 import com.raydiex.ads.domain.analytics.AdsAnalytics
 import com.raydiex.ads.domain.annotations.AdUnitIdValidator
 import com.raydiex.ads.domain.annotations.ValidateAdUnitId
+import com.raydiex.ads.domain.core.initGate
 import com.raydiex.ads.domain.model.LoadingDialogModel
 import com.raydiex.ads.domain.utils.AdController
 import com.raydiex.ads.domain.utils.AdGate
@@ -69,7 +70,8 @@ class RewardedAdLoader(
 
     // ---------------------------------------------------------------- state
 
-    private fun isPreloadAvailable(adUnitId: String): Boolean = RewardedAdPreloader.isAdAvailable(adUnitId)
+    private fun isPreloadAvailable(adUnitId: String): Boolean =
+        initGate.isReady && RewardedAdPreloader.isAdAvailable(adUnitId)
 
     private fun isPreloading(adUnitId: String): Boolean = adUnitId in startedPreloads && !isPreloadAvailable(adUnitId)
 
@@ -82,7 +84,10 @@ class RewardedAdLoader(
     private fun parkAd(adUnitId: String, ad: RewardedAd) = pendingDirectAds.put(adUnitId, ad)
 
     private fun takeReadyAd(adUnitId: String): RewardedAd? =
-        RewardedAdPreloader.pollAd(adUnitId)?.also { stopPreloadBuffer(adUnitId) } ?: takePendingDirectAd(adUnitId)
+        pollPreloadedAd(adUnitId)?.also { stopPreloadBuffer(adUnitId) } ?: takePendingDirectAd(adUnitId)
+
+    private fun pollPreloadedAd(adUnitId: String): RewardedAd? =
+        if (initGate.isReady) RewardedAdPreloader.pollAd(adUnitId) else null
 
     fun isAdLoaded(adUnitId: String): Boolean = isPreloadAvailable(adUnitId) || peekPendingDirectAd(adUnitId) != null
 
@@ -128,6 +133,7 @@ class RewardedAdLoader(
             }
             return
         }
+        if (initGate.defer { loadAd(activity, adUnitId, showDialog, dialogModel, onLoaded) }) return
         currentAdUnitId = adUnitId
         when {
             isAdLoaded(adUnitId) -> {
@@ -257,6 +263,12 @@ class RewardedAdLoader(
         if (isShowing) {
             Log.d(TAG, "Monetization :- loadAndShowAd: a rewarded ad is already showing")
             onRewardEarned?.onSuccess(false)
+            return
+        }
+        if (initGate.defer {
+                loadAndShowAd(activity, adUnitId, showDialog, dialogModel, timeoutMillis, onRewardEarned)
+            }
+        ) {
             return
         }
         currentAdUnitId = adUnitId

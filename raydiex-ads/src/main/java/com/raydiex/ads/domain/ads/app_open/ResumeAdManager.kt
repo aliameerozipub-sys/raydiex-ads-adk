@@ -8,10 +8,12 @@ import com.raydiex.ads.domain.ads.listeners.OnSuccessListener
 import com.raydiex.ads.domain.analytics.AdsAnalytics
 import com.raydiex.ads.domain.annotations.AdUnitIdValidator
 import com.raydiex.ads.domain.consent.ConsentGate
+import com.raydiex.ads.domain.core.initGate
 import com.raydiex.ads.domain.remote_config.model.AdPlacementKeys
 import com.raydiex.ads.domain.utils.AdController
 import com.raydiex.ads.domain.utils.AdGate
 import com.raydiex.ads.domain.utils.AnalyticsManager
+import com.raydiex.ads.domain.utils.PreloadSessions
 import com.raydiex.ads.domain.utils.Utilities
 import com.raydiex.ads.domain.utils.isOnScreen
 import com.raydiex.ads.domain.utils.onMain
@@ -28,6 +30,7 @@ import com.google.android.libraries.ads.mobile.sdk.common.ResponseInfo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The resume ad (placement "app_open_resume"), preloaded with [AppOpenAdPreloader] (buffer 1). */
 class ResumeAdManager(
@@ -35,8 +38,7 @@ class ResumeAdManager(
     private val adController: AdController,
     private val onAdShown: () -> Unit = {},
 ) {
-    /** The ad unit whose preloader is running. */
-    private var startedAdUnitId: String? = null
+    private val preloads = PreloadSessions()
 
     fun loadAd(context: Context, onSuccessListener: OnSuccessListener<Boolean>? = null) {
         if (!isPlacementUsable()) {
@@ -49,7 +51,7 @@ class ResumeAdManager(
                 log("LOAD SKIPPED: an ad is already in the buffer for $adUnitId.")
                 onSuccessListener?.onSuccess(false)
             }
-            startedAdUnitId == adUnitId -> {
+            preloads.isActive(adUnitId) -> {
                 log("LOAD SKIPPED: a preload is already in flight for $adUnitId.")
                 onSuccessListener?.onSuccess(false)
             }
@@ -61,26 +63,40 @@ class ResumeAdManager(
                 log("waiting for consent (canRequestAds() is false) — skipping preload.")
                 onSuccessListener?.onSuccess(false)
             }
+            !initGate.canRequestAds -> {
+                log("the SDK is not initialized — skipping preload.")
+                onSuccessListener?.onSuccess(false)
+            }
+            initGate.defer { loadAd(context, onSuccessListener) } -> log("waiting for the SDK to initialize.")
             else -> {
-                startedAdUnitId = adUnitId
+                // Only a failed session is left here; start over, so this call gets an answer.
+                stopPreloadBuffer(adUnitId)
+                val session = preloads.start(adUnitId)
+                val delivered = AtomicBoolean(false)
                 log("LOAD START: preloading $adUnitId (bufferSize=1)")
                 val config = PreloadConfiguration(AdRequest.Builder(adUnitId).build(), 1)
-                AppOpenAdPreloader.start(adUnitId, config, object : PreloadCallback {
+                val started = AppOpenAdPreloader.start(adUnitId, config, object : PreloadCallback {
                     override fun onAdPreloaded(preloadId: String, responseInfo: ResponseInfo) = onMain {
-                        onSuccessListener?.onSuccess(true)
+                        preloads.loaded(adUnitId, session)
                         log("preloaded for $preloadId")
+                        if (delivered.compareAndSet(false, true)) onSuccessListener?.onSuccess(true)
                     }
 
                     override fun onAdFailedToPreload(preloadId: String, adError: LoadAdError) = onMain {
-                        if (startedAdUnitId == preloadId) startedAdUnitId = null
-                        onSuccessListener?.onSuccess(false)
+                        preloads.failed(adUnitId, session)
                         log("onAdFailedToPreload: ${adError.message}")
+                        if (delivered.compareAndSet(false, true)) onSuccessListener?.onSuccess(false)
                     }
 
                     override fun onAdsExhausted(preloadId: String) {
                         Log.i(TAG, "$PREFIX preload buffer exhausted for $preloadId")
                     }
                 })
+                if (!started) {
+                    log("could not start the preload for $adUnitId (another preloader uses this ad unit).")
+                    preloads.stop(adUnitId)
+                    onSuccessListener?.onSuccess(false)
+                }
             }
         }
     }
@@ -110,7 +126,7 @@ class ResumeAdManager(
             return
         }
         val adUnitId = resolvedAdUnitId()
-        val ad = AppOpenAdPreloader.pollAd(adUnitId)
+        val ad = if (initGate.isReady) AppOpenAdPreloader.pollAd(adUnitId) else null
         if (ad == null) {
             log(
                 "SHOW FAILED: pollAd returned null for $adUnitId (buffer empty — the preload either never ran, " +
@@ -128,13 +144,12 @@ class ResumeAdManager(
 
     fun isAdAvailable(): Boolean {
         val adUnitId = resolvedAdUnitId()
-        return adUnitId.isNotEmpty() && AppOpenAdPreloader.isAdAvailable(adUnitId)
+        return adUnitId.isNotEmpty() && initGate.isReady && AppOpenAdPreloader.isAdAvailable(adUnitId)
     }
 
     private fun stopPreloadBuffer(adUnitId: String) {
-        if (startedAdUnitId == adUnitId) {
+        if (preloads.stop(adUnitId)) {
             AppOpenAdPreloader.destroy(adUnitId)
-            startedAdUnitId = null
             log("preload buffer stopped for $adUnitId (show-only, no auto-reload)")
         }
     }
@@ -163,8 +178,7 @@ class ResumeAdManager(
     }
 
     fun destroy() {
-        startedAdUnitId?.let { AppOpenAdPreloader.destroy(it) }
-        startedAdUnitId = null
+        preloads.stopAll().forEach { AppOpenAdPreloader.destroy(it) }
     }
 
     private fun setupAdCallbacks(
@@ -194,13 +208,7 @@ class ResumeAdManager(
 
             override fun onAdPaid(value: AdValue) {
                 CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        AdsAnalytics.logAppsFlyerRevenue(
-                            startedAdUnitId ?: resolvedAdUnitId(), "OpenAd_Resume", value, application,
-                        )
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Monetization :- Failed to log resume ad revenue", e)
-                    }
+                    AdsAnalytics.logAppsFlyerRevenue(resolvedAdUnitId(), "OpenAd_Resume", value, application)
                 }
             }
         }

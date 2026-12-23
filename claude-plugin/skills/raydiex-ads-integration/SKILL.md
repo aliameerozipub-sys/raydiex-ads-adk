@@ -18,8 +18,8 @@ consent. Each ad format has its own skill (Step 5). Jetpack Compose apps use
 Do not guess these. Getting them wrong produces code that compiles and shows no ads.
 
 **1. SDK version.** Check the app's `build.gradle.kts` for `com.raydiex:ads` or
-`com.github.aliameerozipub-sys.raydiex-ads-adk:ads`. If absent, add 2.0.0 (or the newest tag in the SDK
-repo). Everything below is for 2.0.0; minSdk 24, Java 17.
+`com.github.aliameerozipub-sys.raydiex-ads-adk:ads`. If absent, add 2.0.1 (or the newest tag in the SDK
+repo). Everything below is for 2.0.1; minSdk 24, Java 17.
 
 **Upgrading from the old BinaryWolf name (1.x):** replace `com.binarywolf.ads` with `com.raydiex.ads` in
 every import and XML file, and the old dependency with the one in Step 1. Class names, Remote Config keys
@@ -63,12 +63,12 @@ Where the SDK comes from:
   }
   ```
   ```kotlin
-  implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads:2.0.0")
+  implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads:2.0.1")
   ```
 
 - **Local build** (free): in the SDK repo run
   `./gradlew :raydiex-ads:publishReleasePublicationToMavenLocal`, add `mavenLocal()` to
-  the app's repositories, and use `implementation("com.raydiex:ads:2.0.0")`.
+  the app's repositories, and use `implementation("com.raydiex:ads:2.0.1")`.
 
 Also in the app module, always:
 

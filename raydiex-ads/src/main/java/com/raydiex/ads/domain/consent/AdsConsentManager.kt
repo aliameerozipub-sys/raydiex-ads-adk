@@ -2,6 +2,8 @@ package com.raydiex.ads.domain.consent
 
 import android.app.Activity
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import com.google.android.ump.ConsentDebugSettings
@@ -31,7 +33,7 @@ class AdsConsentManager(val context: Context) {
             if (isTest) {
                 consentInformation.reset()
                 val deviceId = hashedDeviceId(activity)
-                Log.i("Skype=", deviceId)
+                Log.i(TAG, "UMP test device id: $deviceId")
                 setConsentDebugSettings(
                     ConsentDebugSettings.Builder(activity)
                         .setDebugGeography(ConsentDebugSettings.DebugGeography.DEBUG_GEOGRAPHY_EEA)
@@ -41,17 +43,38 @@ class AdsConsentManager(val context: Context) {
                 )
             }
         }.build()
+        consentUpdate.started()
         consentInformation.requestConsentInfoUpdate(
             activity,
             params,
-            { Log.d(TAG, "Consent info updated successfully.") },
-            { error -> Log.e(TAG, "Error updating consent info: ${error.errorCode} - ${error.message}") },
+            {
+                Log.d(TAG, "Consent info updated successfully.")
+                consentUpdate.finished()
+            },
+            { error ->
+                Log.e(TAG, "Error updating consent info: ${error.errorCode} - ${error.message}")
+                consentUpdate.finished()
+            },
         )
     }
 
-    /** Callback true = no error (form shown or not required), false = UMP error. Continue either way. */
+    /**
+     * Shows the consent form when one is required. It can be called right after [preLoadConsent]: unless ads
+     * are already allowed, it waits up to 10 seconds for that update, because UMP has no form before.
+     * Callback true = no error (form shown or not required), false = UMP error. Continue either way.
+     */
     fun showPreLoadGDPRConsent(activity: Activity, isTest: Boolean, onConsentFormLoaded: (Boolean) -> Unit) {
         ConsentGate.consentFlowStarted = true
+        if (consentInformation.canRequestAds()) {
+            showFormIfRequired(activity, onConsentFormLoaded)
+        } else {
+            consentUpdate.whenFinished(
+                onTimeout = { giveUp -> Handler(Looper.getMainLooper()).postDelayed(giveUp, UPDATE_TIMEOUT_MS) },
+            ) { showFormIfRequired(activity, onConsentFormLoaded) }
+        }
+    }
+
+    private fun showFormIfRequired(activity: Activity, onConsentFormLoaded: (Boolean) -> Unit) {
         UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
             if (formError != null) {
                 Log.e(TAG, "Error loading consent form: ${formError.errorCode} - ${formError.message}")
@@ -107,5 +130,12 @@ class AdsConsentManager(val context: Context) {
     private fun hashedDeviceId(activity: Activity): String {
         val androidId = Settings.Secure.getString(activity.contentResolver, Settings.Secure.ANDROID_ID) ?: ""
         return md5Hex(androidId).uppercase(Locale.ROOT)
+    }
+
+    private companion object {
+        const val UPDATE_TIMEOUT_MS = 10_000L
+
+        /** Shared, because the update and the form may be asked for through different instances. */
+        val consentUpdate = ConsentUpdate()
     }
 }

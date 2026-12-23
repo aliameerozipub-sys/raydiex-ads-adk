@@ -9,6 +9,7 @@ import com.raydiex.ads.domain.ads.listeners.OnSuccessListener
 import com.raydiex.ads.domain.analytics.AdsAnalytics
 import com.raydiex.ads.domain.annotations.AdUnitIdValidator
 import com.raydiex.ads.domain.consent.ConsentGate
+import com.raydiex.ads.domain.core.initGate
 import com.raydiex.ads.domain.remote_config.model.AdPlacementKeys
 import com.raydiex.ads.domain.utils.AdController
 import com.raydiex.ads.domain.utils.AdGate
@@ -58,6 +59,12 @@ class StartAdManager(
             onSuccessListener?.onSuccess(false)
             return
         }
+        if (!initGate.canRequestAds) {
+            Log.e(TAG, "Monetization :- OpenAd Start - the SDK is not initialized — skipping.")
+            onSuccessListener?.onSuccess(false)
+            return
+        }
+        if (initGate.defer { loadAd(context, onSuccessListener) }) return
         onSuccessListener?.let { loadListeners.add(it) }
         if (isLoadingAd) return
         isLoadingAd = true
@@ -172,11 +179,7 @@ class StartAdManager(
 
             override fun onAdPaid(value: AdValue) {
                 CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        AdsAnalytics.logAppsFlyerRevenue(loadedAdUnitId, "OpenAd_Start", value, application)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Monetization :- Failed to log start ad revenue", e)
-                    }
+                    AdsAnalytics.logAppsFlyerRevenue(loadedAdUnitId, "OpenAd_Start", value, application)
                 }
             }
         }

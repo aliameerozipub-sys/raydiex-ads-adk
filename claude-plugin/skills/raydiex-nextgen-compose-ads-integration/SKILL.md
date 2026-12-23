@@ -24,7 +24,7 @@ This skill covers **setup**. Each format has its own skill:
 ## Establish these first
 
 1. **SDK version** — look for `com.raydiex:ads-compose` in the app's Gradle files; add it if absent.
-   This skill is for 2.0.0. An app on the old `com.binarywolf` name (1.x): replace `com.binarywolf.ads`
+   This skill is for 2.0.1. An app on the old `com.binarywolf` name (1.x): replace `com.binarywolf.ads`
    with `com.raydiex.ads` in every import and XML file and swap the dependency; never keep both.
 2. **Firebase** — `app/google-services.json` **and** the `com.google.gms.google-services` plugin.
    Without both the app runs on the JSON you ship (Step 2) and nothing is remotely controllable.
@@ -41,7 +41,7 @@ add `mavenLocal()` to the app's repositories, then:
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.raydiex:ads-compose:2.0.0")
+    implementation("com.raydiex:ads-compose:2.0.1")
 }
 
 // The Next-Gen and legacy Google ad SDKs cannot coexist in one APK.
@@ -51,7 +51,7 @@ configurations.configureEach {
 }
 ```
 
-From JitPack: `com.github.aliameerozipub-sys.raydiex-ads-adk:ads-compose:2.0.0` (tag = version). While
+From JitPack: `com.github.aliameerozipub-sys.raydiex-ads-adk:ads-compose:2.0.1` (tag = version). While
 the repo is private this needs a paid JitPack plan and an `authToken`, see the SDK README.
 
 Do **not** add `ads-mobile-sdk` or `com.raydiex:ads` yourself — they come with the module.

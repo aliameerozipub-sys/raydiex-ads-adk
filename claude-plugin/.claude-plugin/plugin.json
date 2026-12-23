@@ -1,5 +1,5 @@
 {
   "name": "raydiex-ads",
-  "version": "2.0.0",
-  "description": "Skills for adding the Raydiex Ads SDK (com.raydiex:ads 2.0.0) to Android apps: setup, consent, interstitial, app-open, banner, native and rewarded ads, and the first-launch navigation flow, for View/XML and Jetpack Compose."
+  "version": "2.0.1",
+  "description": "Skills for adding the Raydiex Ads SDK (com.raydiex:ads 2.0.1) to Android apps: setup, consent, interstitial, app-open, banner, native and rewarded ads, and the first-launch navigation flow, for View/XML and Jetpack Compose."
 }

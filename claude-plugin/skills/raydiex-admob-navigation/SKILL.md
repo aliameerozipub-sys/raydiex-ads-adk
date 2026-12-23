@@ -2,7 +2,7 @@
 name: raydiex-admob-navigation
 description: "Implement the config-driven Splash -> Language -> Onboarding -> Main / Premium journey of the Raydiex Ads SDK (com.raydiex:ads) using NavigationFlowManager, the navigation_configuration Remote Config key and a NavigationHost. Use when the user asks to add or change the first-launch / second-launch flow, splash Get Started variants, the language/onboarding/premium navigation, or the ads shown between those screens.\n"
 metadata:
-  target_sdk: "com.raydiex:ads:2.0.0"
+  target_sdk: "com.raydiex:ads:2.0.1"
   gma_sdk: "com.google.android.libraries.ads.mobile.sdk:ads-mobile-sdk:1.5.0"
   min_sdk: 24
 ---

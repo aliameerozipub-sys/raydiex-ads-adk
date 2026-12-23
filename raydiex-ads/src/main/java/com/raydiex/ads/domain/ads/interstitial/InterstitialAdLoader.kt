@@ -11,6 +11,7 @@ import com.raydiex.ads.domain.ads.listeners.OnSuccessListener
 import com.raydiex.ads.domain.analytics.AdsAnalytics
 import com.raydiex.ads.domain.annotations.AdUnitIdValidator
 import com.raydiex.ads.domain.annotations.ValidateAdUnitId
+import com.raydiex.ads.domain.core.initGate
 import com.raydiex.ads.domain.model.LoadingDialogModel
 import com.raydiex.ads.domain.utils.AdController
 import com.raydiex.ads.domain.utils.AdGate
@@ -19,6 +20,7 @@ import com.raydiex.ads.domain.utils.LoadingDialog
 import com.raydiex.ads.domain.utils.PARKED_AD_MAX_AGE_MS
 import com.raydiex.ads.domain.utils.ParkedAds
 import com.raydiex.ads.domain.utils.PlacementResolver
+import com.raydiex.ads.domain.utils.PreloadSessions
 import com.raydiex.ads.domain.utils.TimeManager
 import com.raydiex.ads.domain.utils.Utilities
 import com.raydiex.ads.domain.utils.WaitStep
@@ -41,7 +43,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -60,7 +61,7 @@ class InterstitialAdLoader(
 
     private val TAG = "InterstitialAdLoader"
 
-    private val startedPreloads: MutableSet<String> = Collections.synchronizedSet(HashSet())
+    private val preloads = PreloadSessions()
     private val pendingDirectAds = ParkedAds<InterstitialAd>(PARKED_AD_MAX_AGE_MS, SystemClock::elapsedRealtime) { adUnitId, ad ->
         Log.d(TAG, "Monetization :- Interstitial parked ad expired for $adUnitId — dropped")
         ad.destroy()
@@ -87,7 +88,7 @@ class InterstitialAdLoader(
         synchronized(directLock) { activeDirectLoads.contains(adUnitId) }
 
     private fun stopPreloadBuffer(adUnitId: String) {
-        if (startedPreloads.remove(adUnitId)) {
+        if (preloads.stop(adUnitId)) {
             InterstitialAdPreloader.destroy(adUnitId)
             Log.d(TAG, "Monetization :- Preload buffer stopped for $adUnitId (show-only, no auto-reload)")
         }
@@ -111,23 +112,27 @@ class InterstitialAdLoader(
             onSuccessListener?.onSuccess(isPremium)
             return
         }
+        if (initGate.defer { loadAd(adUnitId, onSuccessListener) }) return
         if (isAdLoaded(adUnitId)) {
             Log.d(TAG, "Monetization :- Ad already preloaded for $adUnitId")
             onSuccessListener?.onSuccess(true)
             return
         }
-        if (adUnitId in startedPreloads) {
+        if (preloads.isActive(adUnitId)) {
             Log.d(TAG, "Monetization :- Ad is already loading for $adUnitId")
             onSuccessListener?.onSuccess(false)
             return
         }
-        startedPreloads.add(adUnitId)
+        // Only a failed session is left here; start over, so this call gets an answer.
+        stopPreloadBuffer(adUnitId)
+        val session = preloads.start(adUnitId)
         Log.d(TAG, "Monetization :- Preloading interstitial ad for $adUnitId...")
         val delivered = AtomicBoolean(false)
         val config = PreloadConfiguration(AdRequest.Builder(adUnitId).build(), 1)
-        InterstitialAdPreloader.start(adUnitId, config, object : PreloadCallback {
+        val started = InterstitialAdPreloader.start(adUnitId, config, object : PreloadCallback {
             override fun onAdPreloaded(preloadId: String, responseInfo: ResponseInfo) = onMain {
                 Log.d(TAG, "Monetization :- Ad preloaded for $preloadId")
+                preloads.loaded(adUnitId, session)
                 if (delivered.compareAndSet(false, true)) {
                     analytics("ad_loaded")
                     onSuccessListener?.onSuccess(true)
@@ -136,6 +141,7 @@ class InterstitialAdLoader(
 
             override fun onAdFailedToPreload(preloadId: String, adError: LoadAdError) = onMain {
                 Log.d(TAG, "Monetization :- Failed to preload $preloadId: ${adError.message}")
+                preloads.failed(adUnitId, session)
                 if (delivered.compareAndSet(false, true)) {
                     analytics("ad_failed")
                     onSuccessListener?.onSuccess(false)
@@ -146,6 +152,11 @@ class InterstitialAdLoader(
                 Log.i(TAG, "Monetization :- Interstitial preload buffer exhausted for $preloadId")
             }
         })
+        if (!started) {
+            Log.e(TAG, "Monetization :- Could not start the preload for $adUnitId (another preloader uses this ad unit)")
+            preloads.stop(adUnitId)
+            onSuccessListener?.onSuccess(false)
+        }
     }
 
     @MainThread
@@ -165,12 +176,13 @@ class InterstitialAdLoader(
             onSuccessListener?.onSuccess(isPremium)
             return
         }
+        if (initGate.defer { loadAdWithTimeOut(adUnitId, timeOut, onSuccessListener) }) return
         if (isAdLoaded(adUnitId)) {
             Log.d(TAG, "Monetization :- loadAdWithTimeOut: Ad already preloaded for $adUnitId")
             onSuccessListener?.onSuccess(true)
             return
         }
-        if (adUnitId in startedPreloads) {
+        if (preloads.isActive(adUnitId)) {
             Log.d(TAG, "Monetization :- loadAdWithTimeOut: Ad is already loading for $adUnitId")
             onSuccessListener?.onSuccess(false)
             return
@@ -198,8 +210,8 @@ class InterstitialAdLoader(
     override fun destroy() {
         pendingDirectAds.clear()
         synchronized(directLock) { activeDirectLoads.clear() }
-        InterstitialAdPreloader.destroyAll()
-        startedPreloads.clear()
+        // Not destroyAll(): that would also end preloaders the app started itself.
+        preloads.stopAll().forEach { InterstitialAdPreloader.destroy(it) }
         job?.cancel()
         mInterstitialAdCounter = 0
         Log.d(TAG, "Monetization :- All interstitial ads destroyed and preload buffers torn down")
@@ -208,12 +220,13 @@ class InterstitialAdLoader(
     override fun destroy(adUnitId: String) {
         pendingDirectAds.remove(adUnitId)
         synchronized(directLock) { activeDirectLoads.remove(adUnitId) }
-        if (startedPreloads.remove(adUnitId)) InterstitialAdPreloader.destroy(adUnitId)
+        if (preloads.stop(adUnitId)) InterstitialAdPreloader.destroy(adUnitId)
         Log.d(TAG, "Monetization :- Interstitial ad destroyed for adUnitId: $adUnitId")
     }
 
     /** Counts preloaded ads only; ads parked by the direct-load path are not included. */
-    override fun isAdLoaded(adUnitId: String): Boolean = InterstitialAdPreloader.isAdAvailable(adUnitId)
+    override fun isAdLoaded(adUnitId: String): Boolean =
+        initGate.isReady && InterstitialAdPreloader.isAdAvailable(adUnitId)
 
     @MainThread
     override fun showAd(
@@ -234,6 +247,7 @@ class InterstitialAdLoader(
             }
             return
         }
+        if (initGate.defer { showAd(activity, adUnitId, showDialog, dialogTimeout, dialogModel, onSuccessListener) }) return
         val polled = InterstitialAdPreloader.pollAd(adUnitId)
         when {
             polled != null -> {
@@ -241,14 +255,14 @@ class InterstitialAdLoader(
                 if (showDialog) LoadingDialog.showLoadingDialog(activity, dialogModel ?: LoadingDialogModel())
                 showReadyAd(activity, polled, adUnitId, if (showDialog) dialogTimeout else 0L, onSuccessListener)
             }
-            adUnitId in startedPreloads -> {
+            preloads.isActive(adUnitId) -> {
                 Log.d(TAG, "Monetization :- showAd Ad is already loading for $adUnitId → waiting")
-                waitForPreloadToShowAd(activity, adUnitId, WAIT_TIMEOUT_MS, dialogModel, true, onSuccessListener)
+                waitForPreloadToShowAd(activity, adUnitId, WAIT_TIMEOUT_MS, showDialog, dialogModel, true, onSuccessListener)
             }
             else -> {
                 Log.d(TAG, "Monetization :- showAd loading new ad to show...")
                 loadAndShowAd(
-                    activity, adUnitId, true, DIRECT_DIALOG_DELAY_MS, LoadingDialogModel(), WAIT_TIMEOUT_MS,
+                    activity, adUnitId, showDialog, DIRECT_DIALOG_DELAY_MS, dialogModel, WAIT_TIMEOUT_MS,
                     { onSuccessListener?.onSuccess(it) },
                 )
             }
@@ -268,6 +282,7 @@ class InterstitialAdLoader(
             Log.d(TAG, "Monetization :- showAndLoadAd skipped (premium or no network)")
             return
         }
+        if (initGate.defer { showAndLoadAd(activity, adUnitId, showDialog, dialogModel, timeOut, onSuccessListener) }) return
         if (showDialog == true && !activity.isFinishing && timeOut > 0) {
             LoadingDialog.showLoadingDialog(activity, dialogModel ?: LoadingDialogModel())
         }
@@ -281,14 +296,14 @@ class InterstitialAdLoader(
                     onSuccessListener?.onSuccess(success)
                 }
             }, if (showDialog == true) timeOut else 0L)
-            adUnitId in startedPreloads -> {
+            preloads.isActive(adUnitId) -> {
                 Log.d(TAG, "Monetization :- showAndLoadAd Ad is already loading for $adUnitId → waiting")
-                waitForPreloadToShowAd(activity, adUnitId, WAIT_TIMEOUT_MS, dialogModel, false, onSuccessListener)
+                waitForPreloadToShowAd(activity, adUnitId, WAIT_TIMEOUT_MS, showDialog == true, dialogModel, false, onSuccessListener)
             }
             else -> {
                 Log.d(TAG, "Monetization :- showAndLoadAd loading new ad to show...")
                 loadAndShowAd(
-                    activity, adUnitId, true, DIRECT_DIALOG_DELAY_MS, LoadingDialogModel(), WAIT_TIMEOUT_MS,
+                    activity, adUnitId, showDialog == true, DIRECT_DIALOG_DELAY_MS, dialogModel, WAIT_TIMEOUT_MS,
                     onSuccessListener,
                 )
             }
@@ -307,6 +322,14 @@ class InterstitialAdLoader(
         if (!Utilities.shouldShowAd(context)) {
             onSuccessListener?.onSuccess(AdGate.adsOff)
             Log.d(TAG, "Monetization :- showAdWithTimeAndCounter skipped (premium or no network)")
+            return
+        }
+        if (initGate.defer {
+                showAdWithTimeAndCounter(
+                    activity, adUnitId, showDialog, dialogTimeout, dialogModel, showForcefully, onSuccessListener,
+                )
+            }
+        ) {
             return
         }
         if (!shouldShowInterstitialAd(showForcefully)) {
@@ -329,14 +352,14 @@ class InterstitialAdLoader(
                     }
                 }, if (showDialog) dialogTimeout else 0L)
             }
-            adUnitId in startedPreloads -> {
+            preloads.isActive(adUnitId) -> {
                 Log.d(TAG, "Monetization :- ShowAdWithTimeAndCounter Ad is already loading for $adUnitId → waiting")
-                waitForPreloadToShowAd(activity, adUnitId, WAIT_TIMEOUT_MS, dialogModel, false, onSuccessListener)
+                waitForPreloadToShowAd(activity, adUnitId, WAIT_TIMEOUT_MS, showDialog, dialogModel, false, onSuccessListener)
             }
             else -> {
                 Log.d(TAG, "Monetization :- ShowAdWithTimeAndCounter loading new ad to show...")
                 loadAndShowAd(
-                    activity, adUnitId, true, DIRECT_DIALOG_DELAY_MS, LoadingDialogModel(), WAIT_TIMEOUT_MS,
+                    activity, adUnitId, showDialog, DIRECT_DIALOG_DELAY_MS, dialogModel, WAIT_TIMEOUT_MS,
                     onSuccessListener,
                 )
             }
@@ -359,6 +382,15 @@ class InterstitialAdLoader(
             Log.d(TAG, "Monetization :- loadAndShowAd skipped (${if (isPremium) "premium" else "no network"})")
             onSuccessListener?.onSuccess(isPremium)
             onAdLoadedListener?.onSuccess(isPremium)
+            return
+        }
+        if (initGate.defer {
+                loadAndShowAd(
+                    activity, adUnitId, showDialog, dialogTimeout, dialogModel, timeoutMillis, onSuccessListener,
+                    onAdLoadedListener,
+                )
+            }
+        ) {
             return
         }
 
@@ -510,13 +542,14 @@ class InterstitialAdLoader(
         activity: Activity,
         adUnitId: String,
         timeoutMillis: Long,
+        showDialog: Boolean,
         dialogModel: LoadingDialogModel?,
         stopPreloadOnConsume: Boolean = false,
         onSuccessListener: OnSuccessListener<Boolean>?,
     ) {
         var isCallbackSent = false
         val handler = Handler(Looper.getMainLooper())
-        showDialogIfNeeded(activity, true, dialogModel)
+        showDialogIfNeeded(activity, showDialog, dialogModel)
 
         var timeoutRunnable: Runnable? = null
         if (timeoutMillis > 0) {
@@ -535,6 +568,14 @@ class InterstitialAdLoader(
             override fun run() {
                 if (isCallbackSent) return
                 val ad = InterstitialAdPreloader.pollAd(adUnitId)
+                if (ad == null && !preloads.isActive(adUnitId)) {
+                    isCallbackSent = true
+                    timeoutRunnable?.let(handler::removeCallbacks)
+                    if (showDialog) LoadingDialog.hideLoadingDialog()
+                    Log.d(TAG, "Monetization :- The preload ended without an ad while waiting for $adUnitId")
+                    onSuccessListener?.onSuccess(false)
+                    return
+                }
                 if (ad == null) {
                     checkHandler.postDelayed(this, POLL_INTERVAL_MS)
                     return

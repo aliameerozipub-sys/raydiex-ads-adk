@@ -14,9 +14,9 @@ change placements without shipping a new build.
 | | |
 |---|---|
 | Package | `com.raydiex.ads` |
-| JitPack | `com.github.aliameerozipub-sys.raydiex-ads-adk:ads:2.0.0` |
-| Maven (local build) | `com.raydiex:ads:2.0.0` |
-| Compose module | `com.raydiex:ads-compose:2.0.0` (optional) |
+| JitPack | `com.github.aliameerozipub-sys.raydiex-ads-adk:ads:2.0.1` |
+| Maven (local build) | `com.raydiex:ads:2.0.1` |
+| Compose module | `com.raydiex:ads-compose:2.0.1` (optional) |
 | minSdk / compileSdk | 24 / 35 |
 | Language | Kotlin 2.3, Java 17 |
 
@@ -29,7 +29,7 @@ What changed in each version: [CHANGELOG.md](CHANGELOG.md).
 ### From JitPack
 
 JitPack builds the SDK on demand from a Git tag of
-https://github.com/aliameerozipub-sys/raydiex-ads-adk (tag `2.0.0` = version 2.0.0). The first
+https://github.com/aliameerozipub-sys/raydiex-ads-adk (tag `2.0.1` = version 2.0.1). The first
 request for a new tag starts the build, so it can take a few minutes; if it fails, read the log at
 https://jitpack.io/#aliameerozipub-sys/raydiex-ads-adk.
 
@@ -53,9 +53,9 @@ repositories): put the token in
 ```kotlin
 // app/build.gradle.kts
 dependencies {
-    implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads:2.0.0")
+    implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads:2.0.1")
     // Compose apps use this instead (it brings in the core module):
-    // implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads-compose:2.0.0")
+    // implementation("com.github.aliameerozipub-sys.raydiex-ads-adk:ads-compose:2.0.1")
     // The banner and native APIs take a ShimmerFrameLayout:
     implementation("com.facebook.shimmer:shimmer:0.5.0")
 }
@@ -73,7 +73,7 @@ configurations.configureEach {
 ./gradlew :raydiex-ads:publishReleasePublicationToMavenLocal
 ```
 
-Then add `mavenLocal()` to your repositories and depend on `com.raydiex:ads:2.0.0`.
+Then add `mavenLocal()` to your repositories and depend on `com.raydiex:ads:2.0.1`.
 
 ### App setup
 
@@ -108,7 +108,7 @@ class App : Application() {
 ```
 
 `initWithRemoteConfig` applies the default configuration immediately, so ads work before any fetch;
-the fetched values replace it when they arrive. `onComplete` fires exactly once (`false` after the
+the fetched values replace it when they arrive. Ads requested before Google's SDK is ready wait for it. `onComplete` fires exactly once (`false` after the
 8 s timeout, the fetch keeps going in the background).
 
 You can leave out `appId` (`initWithRemoteConfig(isDebug = ...)` or `initialize()`): the SDK then
@@ -269,6 +269,8 @@ consent.preLoadConsent(this, isTest = BuildConfig.DEBUG)
 consent.showPreLoadGDPRConsent(this, isTest = false) { _ -> startAds() }
 ```
 
+The second call waits for the first (up to 10 s), unless ads are already allowed.
+
 Also call `requireConsent()` in `Application.onCreate()`, before `initWithRemoteConfig`:
 
 ```kotlin
@@ -332,7 +334,7 @@ rest. It depends on the main SDK, so it is the only dependency a Compose app nee
 `play-services-ads` exclusion above).
 
 ```kotlin
-implementation("com.raydiex:ads-compose:2.0.0")   // local build: also publish :raydiex-ads-compose
+implementation("com.raydiex:ads-compose:2.0.1")   // local build: also publish :raydiex-ads-compose
 // JitPack: com.github.aliameerozipub-sys.raydiex-ads-adk:ads-compose:<tag>
 ```
 

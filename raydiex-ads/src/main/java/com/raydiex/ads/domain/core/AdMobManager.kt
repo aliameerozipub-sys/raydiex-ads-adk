@@ -23,6 +23,7 @@ import com.raydiex.ads.domain.utils.AdController
 import com.raydiex.ads.domain.utils.AdGate
 import com.raydiex.ads.domain.utils.PlacementResolver
 import com.raydiex.ads.domain.utils.TimeManager
+import com.raydiex.ads.domain.utils.postToMain
 import com.google.android.libraries.ads.mobile.sdk.MobileAds
 import com.google.android.libraries.ads.mobile.sdk.initialization.InitializationConfig
 import com.google.android.ump.UserMessagingPlatform
@@ -61,7 +62,13 @@ open class AdMobManager(private val application: Application) {
 
     val remoteConfig: AdsRemoteConfig by lazy { AdsRemoteConfig.getInstance().also { it.attachContext(application) } }
 
+    /** Set once Google's SDK and its adapters are initialized. Guarded by [initCalls]. */
     private var isInitialized: Boolean = false
+
+    /** Callbacks of the [initialize] calls waiting for the running initialization. */
+    private val initCalls = ArrayList<InitCall>()
+
+    private class InitCall(val onComplete: () -> Unit, val onFailed: (Throwable) -> Unit)
 
     private val ioScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e ->
@@ -80,31 +87,50 @@ open class AdMobManager(private val application: Application) {
         ConsentGate.holdUntil { consentInformation.canRequestAds() }
     }
 
-    /** Initializes the GMA Next-Gen SDK on a background thread; callbacks run on the main thread. */
+    /**
+     * Initializes the GMA Next-Gen SDK on a background thread; callbacks run on the main thread. Ads can be
+     * requested right after this call: the requests wait until the SDK is ready. A call made while an
+     * initialization is running joins it.
+     */
     @JvmOverloads
     fun initialize(
         appId: String,
         onInitializationComplete: () -> Unit = {},
         onInitializationFailed: (Throwable) -> Unit = {},
     ): AdMobManager {
-        if (isInitialized) {
-            onInitializationComplete()
-            return this
+        val alreadyInitialized: Boolean
+        val alreadyRunning: Boolean
+        synchronized(initCalls) {
+            alreadyInitialized = isInitialized
+            alreadyRunning = initCalls.isNotEmpty()
+            if (!alreadyInitialized) initCalls.add(InitCall(onInitializationComplete, onInitializationFailed))
         }
+        if (alreadyInitialized) onInitializationComplete()
+        if (alreadyInitialized || alreadyRunning) return this
         TimeManager.getInstance().start()
+        initGate.started()
         ioScope.launch {
             try {
                 MobileAds.initialize(application, InitializationConfig.Builder(appId).build()) {
                     Log.d(TAG, "Monetization:- Next-Gen SDK initialized")
-                    isInitialized = true
-                    Handler(Looper.getMainLooper()).post { onInitializationComplete() }
+                    val calls = takeInitCalls(initialized = true)
+                    postToMain { calls.forEach { it.onComplete() } }
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "Next-Gen SDK initialization failed", t)
-                Handler(Looper.getMainLooper()).post { onInitializationFailed(t) }
+                val calls = takeInitCalls(initialized = false)
+                postToMain { calls.forEach { it.onFailed(t) } }
+            } finally {
+                // Ads may load as soon as initialize() has returned; only the adapters may still be starting.
+                initGate.finished()
             }
         }
         return this
+    }
+
+    private fun takeInitCalls(initialized: Boolean): List<InitCall> = synchronized(initCalls) {
+        isInitialized = initialized
+        initCalls.toList().also { initCalls.clear() }
     }
 
     /**

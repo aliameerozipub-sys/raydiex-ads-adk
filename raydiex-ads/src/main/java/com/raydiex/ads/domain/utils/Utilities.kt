@@ -7,9 +7,11 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import com.raydiex.ads.domain.ads.type.BannerAdSizeType
 import com.raydiex.ads.domain.consent.ConsentGate
+import com.raydiex.ads.domain.core.initGate
 import com.google.android.libraries.ads.mobile.sdk.banner.AdSize
 
 object Utilities {
+    private const val TAG = "AdsUtilities"
 
     /** True when the active network (Wi-Fi, cellular, Ethernet, VPN, ...) offers internet access. */
     fun isNetworkAvailable(context: Context?): Boolean {
@@ -25,13 +27,18 @@ object Utilities {
     }
 
     /**
-     * False for Premium users, when Remote Config disabled ads, without internet, or while consent
-     * does not allow ad requests yet (once the app uses AdsConsentManager).
+     * False for Premium users, when Remote Config disabled ads, without internet, while consent
+     * does not allow ad requests yet (once the app uses AdsConsentManager), or when the SDK was never
+     * initialized.
      */
     fun shouldShowAd(context: Context?): Boolean {
         if (AdGate.adsOff || !isNetworkAvailable(context)) return false
         if (!ConsentGate.allowsAdRequests()) {
             Log.d("ConsentGate", "Monetization :- Ad request held back until consent allows ads (canRequestAds() is false)")
+            return false
+        }
+        if (!initGate.canRequestAds) {
+            Log.e(TAG, "Monetization :- No ads: call AdMobManager.initWithRemoteConfig() or initialize() first (or it failed)")
             return false
         }
         return true

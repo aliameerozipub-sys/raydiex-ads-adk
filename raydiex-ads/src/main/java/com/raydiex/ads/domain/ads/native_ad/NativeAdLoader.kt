@@ -23,6 +23,7 @@ import com.raydiex.ads.domain.ads.listeners.OnSuccessListenerNative
 import com.raydiex.ads.domain.analytics.AdsAnalytics
 import com.raydiex.ads.domain.annotations.AdUnitIdValidator
 import com.raydiex.ads.domain.annotations.ValidateAdUnitId
+import com.raydiex.ads.domain.core.initGate
 import com.raydiex.ads.domain.model.CachedNativeAdModel
 import com.raydiex.ads.domain.remote_config.model.AdPlacementKeys
 import com.raydiex.ads.domain.utils.ActivityDestroyedCallbacks
@@ -170,6 +171,7 @@ class NativeAdLoader(
             onSuccessListener?.onSuccess(false, null)
             return
         }
+        if (initGate.defer { loadAd(adUnitId, timeoutMillis, forceRefresh, startVideoMuted, onSuccessListener) }) return
         if (!forceRefresh && isAdLoaded(adUnitId)) {
             Log.d(TAG, "Monetization :- Native ad already cached for unit: $adUnitId")
             onSuccessListener?.onSuccess(true, getValidCachedAd(adUnitId))
@@ -260,6 +262,13 @@ class NativeAdLoader(
             Log.d(TAG, "Monetization :- Native loadAndShow: Ad skipped (premium or no network) for unit: $adUnitId")
             hideShimmer(builder)
             onSuccessListener?.onSuccess(false)
+            return
+        }
+        if (initGate.defer {
+                loadAndShow(adUnitId, builder, forceLoadNewAd, timeoutMillis, startVideoMuted, onSuccessListener)
+            }
+        ) {
+            showShimmer(builder)
             return
         }
         val cached = getValidCachedEntry(adUnitId)
