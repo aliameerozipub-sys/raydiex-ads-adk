@@ -44,7 +44,9 @@ dependencyResolutionManagement {
 }
 ```
 
-If the repository is made private, JitPack needs a paid plan and an access token: put it in
+JitPack is free only for public repositories. While this repository is private, JitPack needs a
+paid plan and an access token (sign in at https://jitpack.io with GitHub and authorize private
+repositories): put the token in
 `~/.gradle/gradle.properties` as `authToken=...` and add
 `credentials { username = providers.gradleProperty("authToken").get() }` to the `maven { }` block.
 
